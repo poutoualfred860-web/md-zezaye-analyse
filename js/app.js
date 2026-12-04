@@ -40,22 +40,31 @@ function normaliser(m) {
   });
 }
 
+let ERREUR_API = "";
+
 async function charger() {
-  if (typeof API_URL === "string" && API_URL && !API_URL.includes("TON-NOM")) {
+  if (typeof API_URL !== "string" || !API_URL || API_URL.includes("TON-NOM")) {
+    ERREUR_API = "le fichier js/config.js est absent ou incorrect.";
+  } else {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 70000);
+      const t = setTimeout(() => ctrl.abort(), 90000);
       const r = await fetch(API_URL + "/matchs", {signal: ctrl.signal});
       clearTimeout(t);
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.ok) throw new Error("le serveur a répondu " + r.status);
       MATCHS_COURANTS = (await r.json()).map(normaliser);
       if (MATCHS_COURANTS.length && MATCHS_COURANTS.every(m => m.demo === false)) AVERTISSEMENT = "";
       return;
-    } catch (e) {}
+    } catch (e) {
+      ERREUR_API = e.name === "AbortError"
+        ? "le serveur met trop de temps à répondre."
+        : "serveur injoignable (" + e.message + ").";
+    }
   }
   MATCHS_COURANTS = MATCHS.map(normaliser);
+  AVERTISSEMENT = `<div class="info">⚠️ Données de démonstration : ${esc(ERREUR_API)}
+    <br><a href="#/" onclick="location.reload()" style="color:var(--or-clair)">Réessayer</a></div>`;
 }
-
 // ---------- Éléments d'affichage ----------
 function ecusson(nom, logo) {
   const i = esc(ini(nom));
