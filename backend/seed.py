@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, date, time
 from sqlalchemy import select
 from database import SessionLocal
@@ -51,7 +52,8 @@ def seed():
                                    source=c[4], id_externe=c[5]))
             db.flush()
 
-        if not db.scalar(select(Match).limit(1)):
+        # Les faux matchs ne sont créés que s'il n'y a PAS de clé football-data
+        if not os.getenv("FOOTBALL_DATA_KEY") and not db.scalar(select(Match).limit(1)):
             for d in DEMO:
                 comp = db.scalar(select(Competition).where(Competition.code == d[0]))
                 m = Match(
