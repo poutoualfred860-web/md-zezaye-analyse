@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
+from time import monotonic
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -10,16 +11,33 @@ from sqlalchemy.orm import Session, joinedload
 import models
 from database import Base, engine, get_db
 from seed import seed
+from sync import cle_presente, synchroniser
+
+derniere_sync = [0.0]
+
+
+def sync_si_besoin():
+    """Récupère les matchs réels, au maximum toutes les 5 minutes."""
+    if not cle_presente():
+        return
+    if derniere_sync[0] and monotonic() - derniere_sync[0] < 300:
+        return
+    derniere_sync[0] = monotonic()
+    try:
+        synchroniser()
+    except Exception as e:
+        print("Synchronisation impossible :", e)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     seed()
+    sync_si_besoin()
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -40,6 +58,7 @@ def vers_dict(m: models.Match) -> dict:
         "statut": m.statut,
         "score_dom": m.score_dom,
         "score_ext": m.score_ext,
+        "demo": not cle_presente(),
     }
     p = m.prediction
     if p:
@@ -60,7 +79,18 @@ def requete_matchs():
 
 @app.get("/")
 def accueil():
-    return {"app": "MD ZEZAYE ANALYSE", "statut": "ok"}
+    return {"app": "MD ZEZAYE ANALYSE", "statut": "ok", "donnees_reelles": cle_presente()}
+
+
+@app.get("/sync")
+def sync_manuelle():
+    """Pour vérifier que ta clé fonctionne."""
+    if not cle_presente():
+        return {"erreur": "Clé FOOTBALL_DATA_KEY absente sur Render"}
+    try:
+        return {"matchs_synchronises": synchroniser()}
+    except Exception as e:
+        return {"erreur": str(e)}
 
 
 @app.get("/competitions")
@@ -72,6 +102,7 @@ def competitions(db: Session = Depends(get_db)):
 
 @app.get("/matchs")
 def matchs(jour: Optional[date] = None, db: Session = Depends(get_db)):
+    sync_si_besoin()
     q = requete_matchs().order_by(models.Match.date_match)
     if jour:
         debut = datetime.combine(jour, time.min)
