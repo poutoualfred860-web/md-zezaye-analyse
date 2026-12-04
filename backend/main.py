@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 import models
+from analyse import analyser, prediction_rapide
 from database import Base, engine, get_db
 from seed import seed
 from sync import cle_presente, synchroniser
@@ -37,7 +38,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.4.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -108,7 +109,23 @@ def matchs(jour: Optional[date] = None, db: Session = Depends(get_db)):
         debut = datetime.combine(jour, time.min)
         q = q.where(models.Match.date_match >= debut,
                     models.Match.date_match < debut + timedelta(days=1))
-    return [vers_dict(m) for m in db.scalars(q).unique().all()]
+    sortie = []
+    for m in db.scalars(q).unique().all():
+        d = vers_dict(m)
+        if "p1" not in d and m.statut != "TERMINE":
+            r = prediction_rapide(m)
+            if r:
+                d.update(r)
+        sortie.append(d)
+    return sortie
+
+
+@app.get("/matchs/{match_id}/analyse")
+def analyse_match(match_id: int, db: Session = Depends(get_db)):
+    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Match introuvable")
+    return analyser(m)
 
 
 @app.get("/matchs/{match_id}")
