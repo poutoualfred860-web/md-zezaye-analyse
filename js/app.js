@@ -18,7 +18,7 @@ const aujourdhui = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-JJ
 const fmtDate = iso => new Date(iso + "T12:00:00")
   .toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short"});
 
-const AVERTISSEMENT = '<div class="info">Données de démonstration — aucun score ni logo n\'est inventé</div>';
+let AVERTISSEMENT = '<div class="info">Données de démonstration — aucun score ni logo n\'est inventé</div>';
 
 const MODULES = [
   ["📅","Matchs du jour","#/matchs"], ["🔴","LIVE","#/live"], ["🤖","Pronostics IA","#/matchs"],
@@ -52,6 +52,7 @@ async function charger() {
     } catch (e) {}
   }
   MATCHS_COURANTS = MATCHS.map(normaliser);
+        if (MATCHS_COURANTS.length && MATCHS_COURANTS.every(m => m.demo === false)) AVERTISSEMENT = "";
 }
 
 // ---------- Éléments d'affichage ----------
