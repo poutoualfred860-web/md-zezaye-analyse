@@ -35,6 +35,7 @@ class Match(Base):
     statut: Mapped[str] = mapped_column(String(20), default="A_VENIR")
     score_dom: Mapped[Optional[int]] = mapped_column(nullable=True)
     score_ext: Mapped[Optional[int]] = mapped_column(nullable=True)
+    id_externe: Mapped[Optional[str]] = mapped_column(String(30), unique=True, nullable=True)
 
     competition: Mapped["Competition"] = relationship()
     domicile: Mapped["Team"] = relationship(foreign_keys=[domicile_id])
