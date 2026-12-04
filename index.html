@@ -8,6 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="assets/icon-192.png">
   <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/ecrans.css">
 </head>
 <body>
 
@@ -17,42 +18,22 @@
 </div>
 
 <header class="entete">
+  <button id="retour" class="retour" hidden>←</button>
   <img src="assets/logo.png" alt="MD ZEZAYE">
   <span>🔔</span>
 </header>
 
-<main>
-  <section class="carte">
-    <h2 class="or-texte">Accueil</h2>
-    <p style="color:var(--gris);margin-top:6px">Identité visuelle en place. Les modules arrivent avec le fichier 2.</p>
-  </section>
-
-  <div class="grille">
-    <div class="module"><span>🏠</span>Accueil</div>
-    <div class="module"><span>📅</span>Matchs du jour</div>
-    <div class="module"><span>🔍</span>Analyses</div>
-    <div class="module"><span>🤖</span>Pronostics IA</div>
-    <div class="module"><span>🎯</span>Scores exacts</div>
-    <div class="module"><span>📊</span>Statistiques</div>
-  </div>
-
-  <div style="margin:12px 16px"><button class="bouton">Voir les matchs</button></div>
-</main>
+<main id="app"></main>
 
 <nav class="nav">
-  <a class="actif" href="#"><b>🏠</b>Accueil</a>
-  <a href="#"><b>🔴</b>LIVE</a>
-  <a href="#"><b>⭐</b>Favoris</a>
-  <a href="#"><b>🕘</b>Statistiques</a>
-  <a href="#"><b>👤</b>Profil</a>
+  <a href="#/" data-r="accueil"><b>🏠</b>Accueil</a>
+  <a href="#/live" data-r="live"><b>🔴</b>LIVE</a>
+  <a href="#/favoris" data-r="favoris"><b>⭐</b>Favoris</a>
+  <a href="#/stats" data-r="stats"><b>📊</b>Statistiques</a>
+  <a href="#/profil" data-r="profil"><b>👤</b>Profil</a>
 </nav>
 
-<script>
-  setTimeout(()=>{
-    const s=document.getElementById('splash');
-    s.style.opacity=0;
-    setTimeout(()=>s.remove(),600);
-  },1800);
-</script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
