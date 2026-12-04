@@ -18,14 +18,24 @@ const aujourdhui = () => new Date().toLocaleDateString("sv-SE");
 const fmtDate = iso => new Date(iso + "T12:00:00")
   .toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short"});
 const f1 = n => (Math.round(n * 10) / 10).toString().replace(".", ",");
+const f2 = n => (Math.round(n * 100) / 100).toString().replace(".", ",");
 
 let AVERTISSEMENT = '<div class="info">Données de démonstration — aucun score ni logo n\'est inventé</div>';
+let ERREUR_API = "";
 
 const MODULES = [
   ["📅","Matchs du jour","#/matchs"], ["🔴","LIVE","#/live"], ["🤖","Pronostics IA","#/matchs"],
   ["🎯","Scores exacts","#/matchs"], ["📊","Statistiques","#/stats"], ["⭐","Favoris","#/favoris"],
   ["✅","Pronostics SAFE",null], ["🟨","Cartons",null], ["🚩","Corners",null],
   ["💎","Value Bets",null], ["🕘","Historique",null]
+];
+
+const NON_DISPO = [
+  "Expected Goals (xG) et xGA",
+  "Possession",
+  "Joueurs blessés, suspendus et en forme",
+  "Compositions probables et officielles",
+  "Motivation, objectifs sportifs et déplacements"
 ];
 
 // ---------- Données ----------
@@ -41,19 +51,27 @@ function normaliser(m) {
 }
 
 async function charger() {
-  if (typeof API_URL === "string" && API_URL && !API_URL.includes("TON-NOM")) {
+  if (typeof API_URL !== "string" || !API_URL || API_URL.includes("TON-NOM")) {
+    ERREUR_API = "le fichier js/config.js est absent ou incorrect.";
+  } else {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 70000);
+      const t = setTimeout(() => ctrl.abort(), 90000);
       const r = await fetch(API_URL + "/matchs", {signal: ctrl.signal});
       clearTimeout(t);
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.ok) throw new Error("le serveur a répondu " + r.status);
       MATCHS_COURANTS = (await r.json()).map(normaliser);
       if (MATCHS_COURANTS.length && MATCHS_COURANTS.every(m => m.demo === false)) AVERTISSEMENT = "";
       return;
-    } catch (e) {}
+    } catch (e) {
+      ERREUR_API = e.name === "AbortError"
+        ? "le serveur met trop de temps à répondre."
+        : "serveur injoignable (" + e.message + ").";
+    }
   }
   MATCHS_COURANTS = MATCHS.map(normaliser);
+  AVERTISSEMENT = `<div class="info">⚠️ Données de démonstration : ${esc(ERREUR_API)}
+    <br><a href="#/" onclick="location.reload()" style="color:var(--or-clair)">Réessayer</a></div>`;
 }
 
 // ---------- Éléments d'affichage ----------
@@ -264,6 +282,34 @@ function h2hBloc(m, h) {
     <p class="note">Sur les ${h.n} dernières confrontations fournies par la source.</p>`;
 }
 
+const STATS_LIGNES = [
+  ["tirs", "Tirs", "tirés", "subis"],
+  ["cadres", "Tirs cadrés", "tirés", "subis"],
+  ["corners", "Corners", "obtenus", "concédés"],
+  ["fautes", "Fautes", "commises", "subies"],
+  ["jaunes", "Cartons jaunes", "reçus", "adverses"],
+  ["rouges", "Cartons rouges", "reçus", "adverses"]
+];
+
+function statsBloc(m, s) {
+  if (!s || !s.disponible)
+    return `<p class="note">${esc((s && s.raison) || "Statistiques indisponibles.")}</p>`;
+  const a = s.attendu;
+  const att = (nom, x) => ligne(nom, `${f1(x.dom)} – ${f1(x.ext)} (total ${f1(x.total)})`);
+  const plus = (nom, obj) => Object.entries(obj).map(([k, v]) =>
+    ligne(`Plus de ${k.replace(".", ",")} ${nom} (estimation)`, v + "%")).join("");
+  const equipe = (nom, e) => `<h4>${esc(nom)} <span class="note">(moyennes sur ${e.saison.n} matchs)</span></h4>` +
+    STATS_LIGNES.map(([k, l, p, c]) =>
+      ligne(l, `${f2(e.saison[k].pour)} ${p} • ${f2(e.saison[k].contre)} ${c}`)).join("");
+  return `<h4>Attendu pour ce match</h4>
+    ${att("Tirs", a.tirs)}${att("Tirs cadrés", a.cadres)}
+    ${att("Corners", a.corners)}${plus("corners", a.corners.plus)}
+    ${att("Fautes", a.fautes)}
+    ${att("Cartons jaunes", a.jaunes)}${plus("cartons jaunes", a.jaunes.plus)}
+    ${equipe(m.dom, s.dom)}${equipe(m.ext, s.ext)}
+    <p class="note">Source : football-data.co.uk (moyennes de la saison). Estimations statistiques, aucune certitude.</p>`;
+}
+
 function avancees(m, a) {
   let s = "";
   [[m.dom, a.classement_dom], [m.ext, a.classement_ext]].forEach(([nom, c]) => {
@@ -271,9 +317,10 @@ function avancees(m, a) {
       ${ligne("Efficacité offensive", f1(c.buts_pm) + " but(s) par match")}
       ${ligne("Solidité défensive", f1(c.encaisses_pm) + " encaissé(s) par match")}`;
   });
-  const nd = (a.indisponible || []).map(x => `<li>${esc(x)}</li>`).join("");
-  return s + `<h4>Non disponibles</h4><ul class="liste-nd">${nd}</ul>
-    <p class="note">Ces données ne sont pas fournies par la source gratuite. Aucune valeur n'est inventée.</p>`;
+  s += `<div id="zone-stats"><p class="note">⏳ Tirs, corners, fautes et cartons en cours de chargement…</p></div>`;
+  s += `<h4>Non disponibles</h4><ul class="liste-nd">${NON_DISPO.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <p class="note">Ces données ne sont pas fournies par les sources gratuites. Aucune valeur n'est inventée.</p>`;
+  return s;
 }
 
 function joueursBloc(m, j) {
@@ -321,12 +368,26 @@ function rendreAnalyse(m, a) {
     formeBloc(m.dom, a.forme_dom) + formeBloc(m.ext, a.forme_ext) +
     `<p class="note">Format : V N D · buts marqués-encaissés. Compétitions couvertes uniquement.</p>`, true);
   h += bloc("B. Confrontations directes", h2hBloc(m, a.h2h), true);
-  h += bloc("C. Statistiques avancées", avancees(m, a), false);
+  h += bloc("C. Statistiques avancées", avancees(m, a), true);
   h += bloc("D. Joueurs", joueursBloc(m, a.joueurs), false);
   h += bloc("E. Contexte du match", contexteBloc(m, a), false);
   if (a.erreurs && a.erreurs.length)
     h += `<div class="info">Données non récupérées : ${a.erreurs.map(esc).join(" • ")}</div>`;
   return h;
+}
+
+async function chargerStats(id) {
+  const m = MATCHS_COURANTS.find(x => x.id === id);
+  if (!m || !document.getElementById("zone-stats")) return;
+  try {
+    const r = await fetch(API_URL + "/matchs/" + id + "/stats");
+    const s = await r.json();
+    const z = document.getElementById("zone-stats");
+    if (z) z.innerHTML = statsBloc(m, s);
+  } catch (e) {
+    const z = document.getElementById("zone-stats");
+    if (z) z.innerHTML = '<p class="note">Statistiques indisponibles pour le moment.</p>';
+  }
 }
 
 async function chargerAnalyse(id) {
@@ -340,6 +401,7 @@ async function chargerAnalyse(id) {
     const a = await r.json();
     if (location.hash !== "#/match/" + id) return;
     zone.innerHTML = rendreAnalyse(m, a);
+    chargerStats(id);
   } catch (e) {
     const c = document.getElementById("analyse-chargement");
     if (c) c.textContent = "Analyse complète indisponible pour le moment.";
