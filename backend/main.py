@@ -12,6 +12,7 @@ import models
 from analyse import analyser, prediction_rapide
 from database import Base, engine, get_db
 from seed import seed
+from stats_equipes import ErreurStats, stats_match
 from sync import cle_presente, synchroniser
 
 derniere_sync = [0.0]
@@ -38,7 +39,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.5.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -126,6 +127,19 @@ def analyse_match(match_id: int, db: Session = Depends(get_db)):
     if not m:
         raise HTTPException(status_code=404, detail="Match introuvable")
     return analyser(m)
+
+
+@app.get("/matchs/{match_id}/stats")
+def stats_du_match(match_id: int, db: Session = Depends(get_db)):
+    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Match introuvable")
+    try:
+        return stats_match(m)
+    except ErreurStats as e:
+        return {"disponible": False, "raison": str(e)}
+    except Exception:
+        return {"disponible": False, "raison": "Statistiques illisibles pour le moment."}
 
 
 @app.get("/matchs/{match_id}")
