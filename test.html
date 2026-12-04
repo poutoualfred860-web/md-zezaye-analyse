@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Diagnostic</title>
+<style>
+body{background:#000;color:#fff;font-family:sans-serif;padding:16px;font-size:16px}
+.ok{color:#22c55e}.ko{color:#ef4444}p{margin:10px 0}
+</style>
+</head>
+<body>
+<h2>Diagnostic MD ZEZAYE</h2>
+<div id="r"></div>
+<script>
+const r = document.getElementById("r");
+function ligne(ok, t) {
+  r.insertAdjacentHTML("beforeend", `<p class="${ok ? "ok" : "ko"}">${ok ? "✅" : "❌"} ${t}</p>`);
+}
+async function texte(u) {
+  const x = await fetch(u + "?t=" + Date.now(), {cache: "no-store"});
+  if (!x.ok) throw new Error(x.status);
+  return x.text();
+}
+(async () => {
+  let api = "";
+  try {
+    const c = await texte("js/config.js");
+    const m = c.match(/https?:\/\/[^"']+/);
+    api = m ? m[0] : "";
+    ligne(!!api && !c.includes("TON-NOM"), "config.js : " + (api || "lien introuvable"));
+  } catch (e) { ligne(false, "js/config.js introuvable (erreur " + e.message + ")"); }
+  try {
+    const a = await texte("js/app.js");
+    const ok = a.includes("ERREUR_API");
+    ligne(ok, "app.js à jour : " + (ok ? "oui" : "NON, c'est encore l'ancienne version"));
+  } catch (e) { ligne(false, "js/app.js introuvable"); }
+  try {
+    const i = await texte("index.html");
+    const ok = i.includes("config.js");
+    ligne(ok, "index.html charge config.js : " + (ok ? "oui" : "NON, la ligne manque"));
+  } catch (e) { ligne(false, "index.html illisible"); }
+  if (api) {
+    r.insertAdjacentHTML("beforeend", "<p>⏳ Test du serveur (jusqu'à 90 secondes)…</p>");
+    try {
+      const c = new AbortController();
+      setTimeout(() => c.abort(), 90000);
+      const x = await fetch(api + "/matchs", {signal: c.signal});
+      if (!x.ok) throw new Error("le serveur a répondu " + x.status);
+      const d = await x.json();
+      ligne(true, "Serveur OK : " + d.length + " matchs reçus (demo = " + (d[0] ? d[0].demo : "?") + ")");
+    } catch (e) {
+      ligne(false, "Serveur : " + (e.name === "AbortError" ? "trop long à répondre" : e.message));
+    }
+  }
+})();
+</script>
+</body>
+</html>
