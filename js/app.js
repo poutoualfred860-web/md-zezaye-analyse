@@ -14,9 +14,10 @@ function sauverFavoris() {
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ini = n => String(n).split(" ").map(m => m[0]).join("").slice(0, 2).toUpperCase();
-const aujourdhui = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-JJ
+const aujourdhui = () => new Date().toLocaleDateString("sv-SE");
 const fmtDate = iso => new Date(iso + "T12:00:00")
   .toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short"});
+const f1 = n => (Math.round(n * 10) / 10).toString().replace(".", ",");
 
 let AVERTISSEMENT = '<div class="info">Données de démonstration — aucun score ni logo n\'est inventé</div>';
 
@@ -48,11 +49,11 @@ async function charger() {
       clearTimeout(t);
       if (!r.ok) throw new Error("HTTP " + r.status);
       MATCHS_COURANTS = (await r.json()).map(normaliser);
+      if (MATCHS_COURANTS.length && MATCHS_COURANTS.every(m => m.demo === false)) AVERTISSEMENT = "";
       return;
     } catch (e) {}
   }
   MATCHS_COURANTS = MATCHS.map(normaliser);
-        if (MATCHS_COURANTS.length && MATCHS_COURANTS.every(m => m.demo === false)) AVERTISSEMENT = "";
 }
 
 // ---------- Éléments d'affichage ----------
@@ -130,7 +131,7 @@ function pageAccueil() {
   const duJour = MATCHS_COURANTS.filter(m => m.date === t && m.statut !== "EN_DIRECT");
   const avenir = MATCHS_COURANTS.filter(m => m.date > t && m.statut === "A_VENIR")
     .sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
-  const analyses = MATCHS_COURANTS.filter(m => m.p1 != null);
+  const analyses = MATCHS_COURANTS.filter(m => m.p1 != null && m.statut !== "TERMINE");
   const meilleures = [...analyses].sort((a, b) => b.confiance - a.confiance).slice(0, 3);
   const reco = [...analyses].sort((a, b) => choix(b).pct - choix(a).pct).slice(0, 3);
   const favs = MATCHS_COURANTS.filter(m => favoris.includes(m.id));
@@ -191,6 +192,160 @@ function pageLive() {
     listeCartes(d, "Aucun match en direct pour le moment.");
 }
 
+// ---------- Analyse d'un match ----------
+const ligne = (l, v) => `<div class="ligne"><span>${l}</span><b>${v}</b></div>`;
+const bloc = (titre, contenu, ouvert) =>
+  `<details class="bloc" ${ouvert ? "open" : ""}><summary>${titre}</summary><div class="contenu">${contenu}</div></details>`;
+const pastilles = s => (s || "").split("").map(c =>
+  `<span class="pastille p${c.toLowerCase()}">${c}</span>`).join("");
+
+function blocProba(m, x) {
+  const max = Math.max(x.p1, x.pn, x.p2);
+  const cls = v => (v === max ? "max" : "");
+  return `
+  <section class="carte">
+    <h3>Probabilités estimées 1X2</h3>
+    <div class="proba">
+      <div class="${cls(x.p1)}"><b>${x.p1}%</b>Victoire ${esc(m.dom.split(" ")[0])}</div>
+      <div class="${cls(x.pn)}"><b>${x.pn}%</b>Nul</div>
+      <div class="${cls(x.p2)}"><b>${x.p2}%</b>Victoire ${esc(m.ext.split(" ")[0])}</div>
+    </div>
+  </section>
+  <section class="carte confiance">
+    <div style="flex:1">
+      ${ligne("Over 2,5 buts", x.over25 + "%")}
+      ${ligne("Les 2 équipes marquent", x.btts + "%")}
+      ${ligne("Score probable", esc(x.score))}
+    </div>
+    <div style="text-align:center;font-size:.75rem">Indice de confiance
+      <div class="anneau" style="--p:${x.confiance}"><span>${x.confiance}</span></div>
+    </div>
+  </section>`;
+}
+
+function blocPoints(points) {
+  if (!points || !points.length) return "";
+  return `<section class="carte"><h3>Analyse détaillée</h3>
+    <ul class="points">${points.map(p => `<li>${esc(p)}</li>`).join("")}</ul></section>`;
+}
+
+function bilanLigne(label, b) {
+  if (!b || !b.n) return ligne(label, "—");
+  return ligne(label, `${b.v}V ${b.nu}N ${b.d}D · ${b.bm}-${b.be}`);
+}
+
+function formeBloc(nom, f) {
+  if (!f || !f.n) return `<h4>${esc(nom)}</h4><p class="note">Forme indisponible.</p>`;
+  const l = f.l10;
+  const moy = l.n ? ligne("Moyenne (10 derniers)",
+    `${f1(l.bm / l.n)} marqués • ${f1(l.be / l.n)} encaissés`) : "";
+  return `<h4>${esc(nom)} ${pastilles(f.sequence)}</h4>
+    ${bilanLigne("5 derniers matchs", f.l5)}
+    ${bilanLigne("10 derniers matchs", f.l10)}
+    ${bilanLigne("À domicile (sur les 10)", f.domicile)}
+    ${bilanLigne("À l'extérieur (sur les 10)", f.exterieur)}
+    ${moy}`;
+}
+
+function h2hBloc(m, h) {
+  if (!h || !h.n) return `<p class="note">Aucune confrontation récente disponible (ou donnée non incluse dans l'offre gratuite).</p>`;
+  const liste = (h.derniers || []).map(x => ligne(
+    `${new Date(x.date).toLocaleDateString("fr-FR", {month: "short", year: "numeric"})} • ${esc(x.dom)}`,
+    `${esc(x.score)} ${esc(x.ext)}`)).join("");
+  return `
+    ${ligne("Victoires " + esc(m.dom), h.v_dom)}
+    ${ligne("Matchs nuls", h.nu)}
+    ${ligne("Victoires " + esc(m.ext), h.v_ext)}
+    ${ligne("Buts marqués", `${esc(m.dom)} ${h.buts_dom} • ${esc(m.ext)} ${h.buts_ext}`)}
+    ${ligne("Moyenne de buts par match", f1(h.moy_buts))}
+    ${ligne("Plus de 2,5 buts", h.over25 + "% des matchs")}
+    ${ligne("Les 2 équipes marquent", h.btts + "% des matchs")}
+    <h4>Derniers matchs</h4>${liste}
+    <p class="note">Sur les ${h.n} dernières confrontations fournies par la source.</p>`;
+}
+
+function avancees(m, a) {
+  let s = "";
+  [[m.dom, a.classement_dom], [m.ext, a.classement_ext]].forEach(([nom, c]) => {
+    if (c) s += `<h4>${esc(nom)}</h4>
+      ${ligne("Efficacité offensive", f1(c.buts_pm) + " but(s) par match")}
+      ${ligne("Solidité défensive", f1(c.encaisses_pm) + " encaissé(s) par match")}`;
+  });
+  const nd = (a.indisponible || []).map(x => `<li>${esc(x)}</li>`).join("");
+  return s + `<h4>Non disponibles</h4><ul class="liste-nd">${nd}</ul>
+    <p class="note">Ces données ne sont pas fournies par la source gratuite. Aucune valeur n'est inventée.</p>`;
+}
+
+function joueursBloc(m, j) {
+  if (!j) return `<p class="note">Données joueurs indisponibles.</p>`;
+  const liste = l => l.length ? l.map(p => ligne(esc(p.nom),
+    `${p.buts} but(s)${p.passes != null ? " • " + p.passes + " passe(s) D." : ""}`)).join("")
+    : `<p class="note">Aucun joueur dans le classement des buteurs.</p>`;
+  return `<h4>${esc(m.dom)}</h4>${liste(j.dom)}<h4>${esc(m.ext)}</h4>${liste(j.ext)}
+    <p class="note">Meilleurs buteurs de la compétition. Joueurs en forme, blessés, suspendus et compositions : non disponibles.</p>`;
+}
+
+function contexteBloc(m, a) {
+  let s = ligne("Compétition", `${esc(m.comp)} • ${esc(m.journee)}`);
+  [[m.dom, a.classement_dom, a.fatigue_dom, "domicile"],
+   [m.ext, a.classement_ext, a.fatigue_ext, "l'extérieur"]].forEach(([nom, c, f, lieu]) => {
+    s += `<h4>${esc(nom)}</h4>`;
+    if (c) {
+      s += ligne("Classement", `${c.position}ᵉ / ${c.equipes} • ${c.points} pts`);
+      s += ligne("Écart avec le leader", c.ecart_leader + " pt(s)");
+      s += ligne("Situation (indicatif)", esc(c.zone));
+      if (c.lieu) s += ligne("Bilan à " + lieu,
+        `${c.lieu.v}V ${c.lieu.nu}N ${c.lieu.d}D • ${f1(c.lieu.pts_pm)} pts/match`);
+    }
+    if (f) {
+      s += ligne("Jours de repos", f.repos);
+      s += ligne("Matchs sur les 14 derniers jours", f.matchs_14j);
+    }
+  });
+  return s + `<p class="note">Repos et enchaînement calculés sur les compétitions couvertes (hors coupes nationales). Motivation et déplacements : non disponibles.</p>`;
+}
+
+function rendreAnalyse(m, a) {
+  if (!a.disponible) return `<p class="vide">${esc(a.raison || "Analyse indisponible.")}</p>`;
+  let h = "";
+  if (a.modele) {
+    h += blocProba(m, a.modele);
+    h += `<section class="carte">${ligne("Buts attendus (estimation)",
+      `${f1(a.modele.buts_dom)} – ${f1(a.modele.buts_ext)}`)}</section>`;
+  } else if (m.p1 != null) {
+    h += blocProba(m, m);
+  }
+  h += blocPoints(a.points);
+  h += `<p class="note" style="margin:0 16px">Estimations statistiques générées automatiquement : aucune certitude de résultat.</p>`;
+  h += bloc("A. Forme des équipes",
+    formeBloc(m.dom, a.forme_dom) + formeBloc(m.ext, a.forme_ext) +
+    `<p class="note">Format : V N D · buts marqués-encaissés. Compétitions couvertes uniquement.</p>`, true);
+  h += bloc("B. Confrontations directes", h2hBloc(m, a.h2h), true);
+  h += bloc("C. Statistiques avancées", avancees(m, a), false);
+  h += bloc("D. Joueurs", joueursBloc(m, a.joueurs), false);
+  h += bloc("E. Contexte du match", contexteBloc(m, a), false);
+  if (a.erreurs && a.erreurs.length)
+    h += `<div class="info">Données non récupérées : ${a.erreurs.map(esc).join(" • ")}</div>`;
+  return h;
+}
+
+async function chargerAnalyse(id) {
+  const m = MATCHS_COURANTS.find(x => x.id === id);
+  const zone = document.getElementById("analyse-zone");
+  if (!m || !zone || m.demo !== false || typeof API_URL !== "string" || !API_URL) return;
+  zone.insertAdjacentHTML("beforeend",
+    `<p class="vide" id="analyse-chargement">⏳ Analyse complète en cours (jusqu'à 30 secondes)…</p>`);
+  try {
+    const r = await fetch(API_URL + "/matchs/" + id + "/analyse");
+    const a = await r.json();
+    if (location.hash !== "#/match/" + id) return;
+    zone.innerHTML = rendreAnalyse(m, a);
+  } catch (e) {
+    const c = document.getElementById("analyse-chargement");
+    if (c) c.textContent = "Analyse complète indisponible pour le moment.";
+  }
+}
+
 function pageAnalyse(id) {
   const m = MATCHS_COURANTS.find(x => x.id === Number(id));
   if (!m) return '<p class="vide">Match introuvable.</p>';
@@ -207,34 +362,13 @@ function pageAnalyse(id) {
     <div class="date-heure">${fmtDate(m.date)} • ${esc(m.heure)} • ${esc(m.journee)}</div>
   </section>${AVERTISSEMENT}`;
 
-  if (m.p1 == null) return entete + '<p class="vide">Analyse indisponible pour ce match.</p>';
-
-  const max = Math.max(m.p1, m.pn, m.p2);
-  const cls = v => (v === max ? "max" : "");
-  const liste = (m.points || []).map(p => `<li>${esc(p)}</li>`).join("");
-  return entete + `
-  <section class="carte">
-    <h3>Probabilités 1X2</h3>
-    <div class="proba">
-      <div class="${cls(m.p1)}"><b>${m.p1}%</b>Victoire ${esc(m.dom.split(" ")[0])}</div>
-      <div class="${cls(m.pn)}"><b>${m.pn}%</b>Nul</div>
-      <div class="${cls(m.p2)}"><b>${m.p2}%</b>Victoire ${esc(m.ext.split(" ")[0])}</div>
-    </div>
-  </section>
-  <section class="carte confiance">
-    <div style="flex:1">
-      <div class="ligne"><span>Over 2,5 buts</span><b>${m.over25}%</b></div>
-      <div class="ligne"><span>Les 2 équipes marquent</span><b>${m.btts}%</b></div>
-      <div class="ligne"><span>Score probable</span><b>${esc(m.score)}</b></div>
-    </div>
-    <div style="text-align:center;font-size:.75rem">Indice de confiance
-      <div class="anneau" style="--p:${m.confiance}"><span>${m.confiance}</span></div>
-    </div>
-  </section>
-  <section class="carte">
-    <h3>Analyse détaillée</h3>
-    <ul class="points">${liste}</ul>
-  </section>`;
+  let corps = "";
+  if (m.p1 != null) {
+    corps = blocProba(m, m) + blocPoints(m.points);
+  } else {
+    corps = '<p class="vide">Analyse indisponible pour ce match.</p>';
+  }
+  return entete + `<div id="analyse-zone">${corps}</div>`;
 }
 
 function pageBientot(titre, message) {
@@ -289,6 +423,8 @@ function afficher() {
     sauverFavoris();
     bf.textContent = favoris.includes(id) ? "★" : "☆";
   };
+
+  if (page === "match") chargerAnalyse(Number(param));
 }
 
 $retour.onclick = () => history.back();
