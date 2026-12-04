@@ -1,0 +1,41 @@
+.entete{gap:10px}
+.retour{background:none;border:0;color:var(--or-clair);font-size:1.6rem}
+.entete img{margin:0 auto}
+.titre{margin:16px 16px 0;font-size:1.2rem}
+.info{margin:12px 16px;padding:8px 12px;border-radius:10px;font-size:.75rem;
+  color:var(--or-clair);border:1px dashed var(--or-fonce);text-align:center}
+.module{color:var(--blanc);cursor:pointer}
+.module.off{opacity:.55}
+
+.match-tete{display:flex;justify-content:space-between;color:var(--gris);
+  font-size:.8rem;margin-bottom:10px}
+.match-corps{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.equipe{flex:1;text-align:center;font-size:.85rem;font-weight:600}
+.ecusson{width:44px;height:44px;margin:0 auto 6px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-weight:800;
+  background:#000;border:2px solid var(--or);color:var(--or-clair)}
+.vs{font-size:1.3rem;font-weight:800;color:var(--or-clair)}
+.petit-bouton{display:block;margin:12px auto 0;border:0;border-radius:20px;
+  padding:8px 18px;font-weight:800;color:#000;text-align:center;width:fit-content;
+  background:linear-gradient(180deg,var(--or-clair),var(--or))}
+
+.fav{float:right;background:none;border:0;font-size:1.5rem;color:var(--or-clair)}
+.proba{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.proba div{border-radius:12px;padding:12px 4px;text-align:center;
+  background:#1c1c1c;border:1px solid #333;font-size:.75rem}
+.proba div b{display:block;font-size:1.5rem}
+.proba .max{background:#14532d;border-color:var(--vert)}
+.ligne{display:flex;justify-content:space-between;padding:10px 0;
+  border-bottom:1px solid #222;font-size:.9rem}
+.ligne:last-child{border:0}
+.ligne b{color:var(--or-clair)}
+.confiance{display:flex;align-items:center;gap:16px}
+.anneau{--p:50;width:92px;height:92px;border-radius:50%;flex:none;
+  display:flex;align-items:center;justify-content:center;
+  background:conic-gradient(var(--vert) calc(var(--p)*1%),#222 0)}
+.anneau span{width:72px;height:72px;border-radius:50%;background:#000;
+  display:flex;align-items:center;justify-content:center;
+  font-size:1.3rem;font-weight:800}
+.points li{list-style:none;padding:6px 0;font-size:.9rem}
+.points li::before{content:"✔ ";color:var(--vert)}
+.vide{text-align:center;color:var(--gris);padding:40px 16px}
