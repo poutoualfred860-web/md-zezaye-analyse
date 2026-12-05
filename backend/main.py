@@ -186,3 +186,16 @@ def direct_du_match(match_id: int, db: Session = Depends(get_db)):
 @app.get("/matchs/{match_id}")
 def un_match(match_id: int, db: Session = Depends(get_db)):
     return vers_dict(un_match_ou_404(db, match_id))
+    @app.get("/matchs/{match_id}/predictions")
+def predictions_du_match(match_id: int, db: Session = Depends(get_db)):
+    from predictions import ErreurPred, predire
+    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Match introuvable")
+    try:
+        return predire(m)
+    except ErreurPred as e:
+        return {"disponible": False, "raison": str(e)}
+    except Exception as e:
+        print("Prédictions impossibles :", e)
+        return {"disponible": False, "raison": "Calcul impossible pour le moment."}
