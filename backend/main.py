@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.6.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.7.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -106,7 +106,7 @@ def sync_manuelle():
 
 @app.get("/live/test")
 def live_test():
-    """Pour vérifier que ta clé API-Football fonctionne."""
+    """Diagnostic du direct (ESPN)."""
     try:
         return test_cle()
     except ErreurLive as e:
@@ -115,9 +115,6 @@ def live_test():
 
 @app.get("/live")
 def direct(db: Session = Depends(get_db)):
-    if not cle_live():
-        return {"disponible": False, "matchs": {},
-                "raison": "Direct non activé (clé API_FOOTBALL_KEY absente sur Render)."}
     matchs_a_voir = db.scalars(
         requete_matchs().where(models.Match.statut != "TERMINE")).unique().all()
     try:
@@ -173,8 +170,6 @@ def stats_du_match(match_id: int, db: Session = Depends(get_db)):
 @app.get("/matchs/{match_id}/live")
 def direct_du_match(match_id: int, db: Session = Depends(get_db)):
     m = un_match_ou_404(db, match_id)
-    if not cle_live():
-        return {"disponible": False, "raison": "Direct non activé."}
     try:
         return detail_direct(m)
     except ErreurLive as e:
@@ -183,15 +178,10 @@ def direct_du_match(match_id: int, db: Session = Depends(get_db)):
         return {"disponible": False, "raison": "Direct illisible pour le moment."}
 
 
-@app.get("/matchs/{match_id}")
-def un_match(match_id: int, db: Session = Depends(get_db)):
-    return vers_dict(un_match_ou_404(db, match_id))
-    @app.get("/matchs/{match_id}/predictions")
+@app.get("/matchs/{match_id}/predictions")
 def predictions_du_match(match_id: int, db: Session = Depends(get_db)):
     from predictions import ErreurPred, predire
-    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
-    if not m:
-        raise HTTPException(status_code=404, detail="Match introuvable")
+    m = un_match_ou_404(db, match_id)
     try:
         return predire(m)
     except ErreurPred as e:
@@ -199,3 +189,8 @@ def predictions_du_match(match_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         print("Prédictions impossibles :", e)
         return {"disponible": False, "raison": "Calcul impossible pour le moment."}
+
+
+@app.get("/matchs/{match_id}")
+def un_match(match_id: int, db: Session = Depends(get_db)):
+    return vers_dict(un_match_ou_404(db, match_id))
