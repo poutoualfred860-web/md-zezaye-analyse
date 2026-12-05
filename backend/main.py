@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 import models
 from analyse import analyser, prediction_rapide
 from database import Base, engine, get_db
+from live import ErreurLive, cle_live, detail_direct, infos_direct, test_cle
 from seed import seed
 from stats_equipes import ErreurStats, stats_match
 from sync import cle_presente, synchroniser
@@ -39,7 +40,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.6.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -79,20 +80,52 @@ def requete_matchs():
     )
 
 
+def un_match_ou_404(db: Session, match_id: int):
+    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Match introuvable")
+    return m
+
+
 @app.get("/")
 def accueil():
-    return {"app": "MD ZEZAYE ANALYSE", "statut": "ok", "donnees_reelles": cle_presente()}
+    return {"app": "MD ZEZAYE ANALYSE", "statut": "ok",
+            "donnees_reelles": cle_presente(), "direct_active": cle_live()}
 
 
 @app.get("/sync")
 def sync_manuelle():
-    """Pour vérifier que ta clé fonctionne."""
+    """Pour vérifier que ta clé football-data fonctionne."""
     if not cle_presente():
         return {"erreur": "Clé FOOTBALL_DATA_KEY absente sur Render"}
     try:
         return {"matchs_synchronises": synchroniser()}
     except Exception as e:
         return {"erreur": str(e)}
+
+
+@app.get("/live/test")
+def live_test():
+    """Pour vérifier que ta clé API-Football fonctionne."""
+    try:
+        return test_cle()
+    except ErreurLive as e:
+        return {"erreur": str(e)}
+
+
+@app.get("/live")
+def direct(db: Session = Depends(get_db)):
+    if not cle_live():
+        return {"disponible": False, "matchs": {},
+                "raison": "Direct non activé (clé API_FOOTBALL_KEY absente sur Render)."}
+    matchs_a_voir = db.scalars(
+        requete_matchs().where(models.Match.statut != "TERMINE")).unique().all()
+    try:
+        return {"disponible": True, "matchs": infos_direct(matchs_a_voir)}
+    except ErreurLive as e:
+        return {"disponible": False, "matchs": {}, "raison": str(e)}
+    except Exception:
+        return {"disponible": False, "matchs": {}, "raison": "Direct illisible pour le moment."}
 
 
 @app.get("/competitions")
@@ -123,17 +156,12 @@ def matchs(jour: Optional[date] = None, db: Session = Depends(get_db)):
 
 @app.get("/matchs/{match_id}/analyse")
 def analyse_match(match_id: int, db: Session = Depends(get_db)):
-    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
-    if not m:
-        raise HTTPException(status_code=404, detail="Match introuvable")
-    return analyser(m)
+    return analyser(un_match_ou_404(db, match_id))
 
 
 @app.get("/matchs/{match_id}/stats")
 def stats_du_match(match_id: int, db: Session = Depends(get_db)):
-    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
-    if not m:
-        raise HTTPException(status_code=404, detail="Match introuvable")
+    m = un_match_ou_404(db, match_id)
     try:
         return stats_match(m)
     except ErreurStats as e:
@@ -142,9 +170,19 @@ def stats_du_match(match_id: int, db: Session = Depends(get_db)):
         return {"disponible": False, "raison": "Statistiques illisibles pour le moment."}
 
 
+@app.get("/matchs/{match_id}/live")
+def direct_du_match(match_id: int, db: Session = Depends(get_db)):
+    m = un_match_ou_404(db, match_id)
+    if not cle_live():
+        return {"disponible": False, "raison": "Direct non activé."}
+    try:
+        return detail_direct(m)
+    except ErreurLive as e:
+        return {"disponible": False, "raison": str(e)}
+    except Exception:
+        return {"disponible": False, "raison": "Direct illisible pour le moment."}
+
+
 @app.get("/matchs/{match_id}")
 def un_match(match_id: int, db: Session = Depends(get_db)):
-    m = db.scalars(requete_matchs().where(models.Match.id == match_id)).unique().first()
-    if not m:
-        raise HTTPException(status_code=404, detail="Match introuvable")
-    return vers_dict(m)
+    return vers_dict(un_match_ou_404(db, match_id))
