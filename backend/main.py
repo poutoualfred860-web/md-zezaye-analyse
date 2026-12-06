@@ -14,6 +14,7 @@ from database import Base, engine, get_db
 from live import ErreurLive, cle_live, detail_direct, infos_direct, test_cle
 from seed import seed
 from stats_equipes import ErreurStats, stats_match
+from stats_finales import stats_finales
 from sync import cle_presente, synchroniser
 
 derniere_sync = [0.0]
@@ -40,7 +41,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.7.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.8.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -61,6 +62,10 @@ def vers_dict(m: models.Match) -> dict:
         "statut": m.statut,
         "score_dom": m.score_dom,
         "score_ext": m.score_ext,
+        "utc": m.debut_utc,
+        "detail": m.detail,
+        "tab_dom": m.tab_dom,
+        "tab_ext": m.tab_ext,
         "demo": not cle_presente(),
     }
     p = m.prediction
@@ -161,6 +166,17 @@ def stats_du_match(match_id: int, db: Session = Depends(get_db)):
     m = un_match_ou_404(db, match_id)
     try:
         return stats_match(m)
+    except ErreurStats as e:
+        return {"disponible": False, "raison": str(e)}
+    except Exception:
+        return {"disponible": False, "raison": "Statistiques illisibles pour le moment."}
+
+
+@app.get("/matchs/{match_id}/stats_finales")
+def stats_finales_du_match(match_id: int, db: Session = Depends(get_db)):
+    m = un_match_ou_404(db, match_id)
+    try:
+        return stats_finales(m)
     except ErreurStats as e:
         return {"disponible": False, "raison": str(e)}
     except Exception:
