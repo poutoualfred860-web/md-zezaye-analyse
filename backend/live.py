@@ -1,4 +1,4 @@
-"""Direct : minute, score et statistiques via l'API publique non officielle
+"""Direct : minute, chrono, score et statistiques via l'API publique non officielle
 d'ESPN (sans clé). Rien n'est inventé : si ESPN ne répond pas ou ne fournit pas
 une donnée, c'est signalé. Cette source peut changer sans préavis."""
 import difflib
@@ -25,8 +25,10 @@ ETATS = {
     "STATUS_SECOND_HALF": "2e mi-temps", "STATUS_END_OF_REGULATION": "Fin du temps réglementaire",
     "STATUS_FIRST_HALF_EXTRA_TIME": "Prolongation", "STATUS_SECOND_HALF_EXTRA_TIME": "Prolongation",
     "STATUS_OVERTIME": "Prolongation", "STATUS_END_OF_EXTRATIME": "Fin des prolongations",
-    "STATUS_SHOOTOUT": "Tirs au but",
+    "STATUS_SHOOTOUT": "Tirs au but", "STATUS_HALFTIME_ET": "Pause",
 }
+AVEC_CHRONO = {"STATUS_FIRST_HALF", "STATUS_SECOND_HALF",
+               "STATUS_FIRST_HALF_EXTRA_TIME", "STATUS_SECOND_HALF_EXTRA_TIME"}
 LIGNES = [
     ("possessionPct", "Possession", "%"), ("totalShots", "Tirs", ""),
     ("shotsOnTarget", "Tirs cadrés", ""), ("wonCorners", "Corners", ""),
@@ -91,16 +93,19 @@ def _entier(x):
 
 
 def _evenements(slug):
+    """Matchs en cours (state 'in') ou tout juste terminés (state 'post')."""
     d = _get(f"/{slug}/scoreboard")
     res = []
     for ev in d.get("events", []):
         try:
             comp = ev["competitions"][0]
             st = comp.get("status") or ev.get("status") or {}
-            if (st.get("type") or {}).get("state") != "in":
+            etat = (st.get("type") or {}).get("state")
+            if etat not in ("in", "post"):
                 continue
             eq = {c["homeAway"]: c for c in comp["competitors"]}
-            res.append({"id": ev["id"], "st": st, "dom": eq["home"], "ext": eq["away"]})
+            res.append({"id": ev["id"], "st": st, "etat": etat,
+                        "dom": eq["home"], "ext": eq["away"]})
         except (KeyError, IndexError, TypeError):
             continue
     return res
@@ -109,11 +114,21 @@ def _evenements(slug):
 def _candidats(matchs):
     maintenant = datetime.now(FUSEAU).replace(tzinfo=None)
     return [m for m in matchs if m.statut != "TERMINE"
-            and maintenant - timedelta(hours=3) <= m.date_match <= maintenant + timedelta(minutes=15)]
+            and maintenant - timedelta(hours=4) <= m.date_match <= maintenant + timedelta(minutes=15)]
+
+
+def _detail(nom_statut):
+    n = nom_statut or ""
+    if "SHOOTOUT" in n or "PEN" in n:
+        return "TIRS_AU_BUT"
+    if "EXTRA" in n or "OVERTIME" in n or "AET" in n:
+        return "PROLONGATIONS"
+    return None
 
 
 def infos_direct(matchs):
-    """Retourne {id du match : minute, score, état} pour les matchs en cours."""
+    """Retourne {id du match : minute, chrono, score, état} pour les matchs en cours
+    ou tout juste terminés (fini = True)."""
     cands = _candidats(matchs)
     if not cands:
         return {}
@@ -135,11 +150,22 @@ def infos_direct(matchs):
                         and _meme(_nom(ev["ext"]), m.exterieur.nom)):
                     st = ev["st"]
                     typ = st.get("type") or {}
+                    nom_st = typ.get("name")
                     horloge = str(st.get("displayClock") or "").strip().rstrip("'")
+                    secondes = None
+                    if ev["etat"] == "in" and nom_st in AVEC_CHRONO:
+                        try:
+                            secondes = int(float(st.get("clock")))
+                        except (TypeError, ValueError):
+                            secondes = None
+                    fini = ev["etat"] == "post"
                     out[m.id] = {
-                        "minute": horloge or None,
-                        "etat": typ.get("name"),
-                        "libelle": ETATS.get(typ.get("name"), "En direct"),
+                        "minute": None if fini else (horloge or None),
+                        "secondes": secondes,
+                        "etat": nom_st,
+                        "libelle": "Terminé" if fini else ETATS.get(nom_st, "En direct"),
+                        "fini": fini,
+                        "detail": _detail(nom_st),
                         "score_dom": _entier(ev["dom"].get("score")),
                         "score_ext": _entier(ev["ext"].get("score")),
                         "fixture": ev["id"], "ligue": slug}
@@ -193,7 +219,8 @@ def test_cle():
     for slug in ("eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"):
         try:
             d = _get(f"/{slug}/scoreboard", ttl=0)
-            live = _evenements(slug)
+            evs = _evenements(slug)
+            live = [e for e in evs if e["etat"] == "in"]
             out["ligues"][slug] = {"matchs": len(d.get("events", [])), "en_direct": len(live)}
             if live and not exemple:
                 exemple = (slug, live[0]["id"])
