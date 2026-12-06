@@ -12,6 +12,8 @@ import models
 from analyse import analyser, prediction_rapide
 from database import Base, engine, get_db
 from live import ErreurLive, cle_live, detail_direct, infos_direct, test_cle
+from pronostics import declencher, lire_pronostics
+from pronostics import performance as performance_pronostics
 from seed import seed
 from stats_equipes import ErreurStats, stats_match
 from stats_finales import stats_finales
@@ -38,10 +40,11 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     seed()
     sync_si_besoin()
+    declencher()
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.8.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.9.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -205,6 +208,24 @@ def predictions_du_match(match_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         print("Prédictions impossibles :", e)
         return {"disponible": False, "raison": "Calcul impossible pour le moment."}
+
+
+@app.get("/pronostics")
+def pronostics(db: Session = Depends(get_db)):
+    """PRONOSTICS MD ZEZAYE : sélections, tickets, état du calcul."""
+    return lire_pronostics(db)
+
+
+@app.get("/pronostics/performance")
+def pronostics_performance(championnat: Optional[str] = None, db: Session = Depends(get_db)):
+    """Taux de réussite par marché et par championnat."""
+    return performance_pronostics(db, championnat)
+
+
+@app.get("/pronostics/recalculer")
+def pronostics_recalculer():
+    """Relance le calcul (au plus une fois toutes les 10 minutes)."""
+    return {"lance": declencher(force=True)}
 
 
 @app.get("/matchs/{match_id}")
