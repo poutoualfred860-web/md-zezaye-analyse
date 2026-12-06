@@ -36,6 +36,10 @@ class Match(Base):
     score_dom: Mapped[Optional[int]] = mapped_column(nullable=True)
     score_ext: Mapped[Optional[int]] = mapped_column(nullable=True)
     id_externe: Mapped[Optional[str]] = mapped_column(String(30), unique=True, nullable=True)
+    debut_utc: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    tab_dom: Mapped[Optional[int]] = mapped_column(nullable=True)
+    tab_ext: Mapped[Optional[int]] = mapped_column(nullable=True)
 
     competition: Mapped["Competition"] = relationship()
     domicile: Mapped["Team"] = relationship(foreign_keys=[domicile_id])
