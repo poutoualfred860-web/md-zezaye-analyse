@@ -24,6 +24,8 @@ def _nettoyer(brut):
     if m:                                            # encode les caractères spéciaux du mot de passe
         schema, user, mdp, hote, chemin, requete = m.groups()
         u = f"{schema}{user}:{quote(unquote(mdp), safe='')}@{hote}{chemin or ''}{requete or ''}"
+    if u.startswith("postgresql://"):                # pilote installé sur Render : psycopg2
+        u = "postgresql+psycopg2://" + u[len("postgresql://"):]
     return u
 
 
@@ -33,7 +35,7 @@ if url:
         make_url(url)
     except Exception:
         # Jamais le mot de passe dans les logs : seulement des indices sur le format
-        print("DATABASE_URL invalide : commence par postgresql:// ? ->", url.startswith("postgresql://"),
+        print("DATABASE_URL invalide : commence par postgresql ? ->", url.startswith("postgresql"),
               "| contient un espace ->", " " in url, "| nombre de @ ->", url.count("@"),
               "| longueur ->", len(url))
         print("Base de données : retour à la base temporaire (l'historique ne sera pas conservé).")
