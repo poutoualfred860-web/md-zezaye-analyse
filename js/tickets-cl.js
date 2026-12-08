@@ -26,3 +26,45 @@ function rendreTickets(d) {
       détaillées, donc une fiabilité plus faible que pour les 5 grands championnats.</p>` +
     bloc("🌍 Tous championnats (Ligue des champions incluse)", d.tickets);
 }
+
+// Chargement des pronostics avec nouvelles tentatives (le serveur gratuit peut mettre
+// une à deux minutes à répondre juste après un redémarrage) et vraie cause en cas d'échec
+chargerOnglet = async function (essai) {
+  const z = document.getElementById("zone-pronos");
+  if (!z) return;
+  if (!dispo()) {
+    z.innerHTML = '<p class="vide">Disponible avec les données réelles (serveur connecté).</p>';
+    return;
+  }
+  const s = pageSous() || "selections";
+  if (s === "performances") return chargerPerf(z, "");
+  essai = typeof essai === "number" ? essai : 0;
+  const encore = () => pageHash() === "pronostics" && (pageSous() || "selections") === s;
+  let d;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 60000);
+    const r = await fetch(API_URL + "/pronostics", {signal: ctrl.signal});
+    clearTimeout(t);
+    if (!r.ok) throw new Error("le serveur a répondu " + r.status);
+    d = await r.json();
+  } catch (e) {
+    if (!encore()) return;
+    if (essai < 6) {
+      z.innerHTML = `<p class="vide">⏳ Le serveur démarre… nouvelle tentative (${essai + 1}/6)</p>`;
+      setTimeout(() => { if (encore()) chargerOnglet(essai + 1); }, 15000);
+    } else {
+      z.innerHTML = `<p class="vide">Pronostics indisponibles pour le moment.<br>
+        <small>${esc(e.name === "AbortError" ? "le serveur met trop de temps à répondre" : e.message)}</small></p>`;
+    }
+    return;
+  }
+  if (!encore()) return;
+  try {
+    z.innerHTML = s === "tickets" ? rendreTickets(d) : rendreSelections(d);
+  } catch (e) {
+    z.innerHTML = `<p class="vide">Erreur d'affichage des pronostics.<br><small>${esc(e.message)}</small></p>`;
+    return;
+  }
+  if (d.calcul_en_cours) setTimeout(() => { if (encore()) chargerOnglet(); }, 20000);
+};
