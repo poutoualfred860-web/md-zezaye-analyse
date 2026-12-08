@@ -102,10 +102,18 @@ def modele_cl():
         return c
 
 
+def _trouver_cl(noms, nom):
+    """Cherche d'abord le nom tel qu'il est écrit par la source des matchs, puis les variantes."""
+    n = _norm(nom)
+    if n in noms:
+        return noms[n]
+    return _trouver(noms, nom)
+
+
 def predire_cl(m):
     c = modele_cl()
-    eh = _trouver(c["noms"], m.domicile.nom)
-    ea = _trouver(c["noms"], m.exterieur.nom)
+    eh = _trouver_cl(c["noms"], m.domicile.nom)
+    ea = _trouver_cl(c["noms"], m.exterieur.nom)
     if not eh or not ea:
         manquant = m.domicile.nom if not eh else m.exterieur.nom
         raise ErreurPred(f"Équipe sans historique en Ligue des champions ({manquant}).")
