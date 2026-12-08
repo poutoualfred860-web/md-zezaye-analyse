@@ -16,6 +16,7 @@ import models
 from analyse import appeler
 from database import Base, SessionLocal
 from predictions import ErreurPred, fr, predire
+from predictions_cl import predire_cl
 from stats_equipes import ErreurStats, FICHIERS, stats_match
 from stats_finales import stats_finales
 
@@ -371,7 +372,7 @@ def resoudre(db):
 
 
 # ---------- 4. Génération (en arrière-plan) ----------
-_etat = {"en_cours": False, "dernier": None, "ignores": 0, "erreur": None}
+_etat = {"en_cours": False, "dernier": None, "ignores": 0, "erreur": None, "cl": None}
 _verrou = threading.Lock()
 
 
@@ -382,11 +383,13 @@ def generer(db):
         joinedload(models.Match.exterieur)).where(
         models.Match.statut == "A_VENIR", models.Match.debut_utc.isnot(None))).unique().all()
     ignores = 0
+    _etat["cl"] = None
     for m in matchs:
         debut = _utc(m.debut_utc)
         if not debut or not (maintenant < debut <= maintenant + timedelta(hours=FENETRE_HEURES)):
             continue
-        if m.competition.id_externe not in FICHIERS:
+        code = m.competition.id_externe
+        if code not in FICHIERS and code != "CL":
             continue
         existants = {p.marche: p for p in db.scalars(
             select(Pronostic).where(Pronostic.match_id == m.id)).all()}
@@ -394,7 +397,7 @@ def generer(db):
                              for p in existants.values()):
             continue
         try:
-            moteur = predire(m)
+            moteur = predire_cl(m) if code == "CL" else predire(m)
             if not moteur.get("disponible"):
                 ignores += 1
                 continue
@@ -403,8 +406,10 @@ def generer(db):
             except Exception:
                 st = None
             picks = picks_depuis_moteur(moteur, m.domicile.nom, m.exterieur.nom, st)
-        except ErreurPred:
+        except ErreurPred as e:
             ignores += 1
+            if code == "CL":
+                _etat["cl"] = str(e)
             continue
         except Exception as e:
             print("Pronostics : calcul impossible pour", m.id, e)
@@ -465,6 +470,17 @@ def _pick_json(p, m):
             "dom": m.domicile.nom, "ext": m.exterieur.nom}
 
 
+def _tickets_json(db, tickets):
+    sortie = []
+    for t in tickets:
+        if t["disponible"]:
+            sels = [_pick_json(p, db.get(models.Match, mid)) for p, mid in t["sel"]]
+            t = {"taille": t["taille"], "disponible": True, "selections": sels,
+                 "proba_combinee": t["proba_combinee"]}
+        sortie.append(t)
+    return sortie
+
+
 def lire_pronostics(db):
     declencher()
     maintenant = _maintenant()
@@ -493,20 +509,19 @@ def lire_pronostics(db):
         top.append((sel[0], m))
     matchs.sort(key=lambda x: x["utc"])
     top.sort(key=lambda t: score_pick(t[0]), reverse=True)
-    tickets = []
-    for t in construire_tickets(par_match):
-        if t["disponible"]:
-            sels = []
-            for p, mid in t["sel"]:
-                sels.append(_pick_json(p, db.get(models.Match, mid)))
-            t = {"taille": t["taille"], "disponible": True, "selections": sels,
-                 "proba_combinee": t["proba_combinee"]}
-        tickets.append(t)
+    cl_ids = set()
+    for mid in par_match:
+        mm = db.get(models.Match, mid)
+        if mm and mm.competition.id_externe == "CL":
+            cl_ids.add(mid)
+    par_match_cl = {mid: picks for mid, picks in par_match.items() if mid in cl_ids}
+    tickets = _tickets_json(db, construire_tickets(par_match))
+    tickets_cl = _tickets_json(db, construire_tickets(par_match_cl))
     return {"calcul_en_cours": _etat["en_cours"],
             "derniere_execution": (datetime.fromtimestamp(_etat["dernier"], timezone.utc).isoformat()
                                    if _etat["dernier"] else None),
-            "erreur": _etat["erreur"], "ignores": _etat["ignores"],
-            "matchs": matchs, "tickets": tickets,
+            "erreur": _etat["erreur"], "ignores": _etat["ignores"], "cl_info": _etat["cl"],
+            "matchs": matchs, "tickets": tickets, "tickets_cl": tickets_cl,
             "top": [{"dom": m.domicile.nom, "ext": m.exterieur.nom, "libelle": p.libelle,
                      "proba": round(p.proba, 1), "confiance": p.confiance}
                     for p, m in top[:3]]}
