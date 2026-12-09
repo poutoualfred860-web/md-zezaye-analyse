@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Diagnostic</title>
+<title>Diagnostic complet</title>
 <style>
-body{background:#000;color:#fff;font-family:sans-serif;padding:16px;font-size:16px}
-.ok{color:#22c55e}.ko{color:#ef4444}p{margin:10px 0}
+body{background:#000;color:#fff;font-family:sans-serif;padding:16px;font-size:15px}
+.ok{color:#22c55e}.ko{color:#ef4444}.na{color:#f59e0b}p{margin:8px 0}
 </style>
 </head>
 <body>
@@ -14,45 +14,47 @@ body{background:#000;color:#fff;font-family:sans-serif;padding:16px;font-size:16
 <div id="r"></div>
 <script>
 const r = document.getElementById("r");
-function ligne(ok, t) {
-  r.insertAdjacentHTML("beforeend", `<p class="${ok ? "ok" : "ko"}">${ok ? "✅" : "❌"} ${t}</p>`);
-}
-async function texte(u) {
-  const x = await fetch(u + "?t=" + Date.now(), {cache: "no-store"});
-  if (!x.ok) throw new Error(x.status);
-  return x.text();
-}
+function ligne(classe, t) { r.insertAdjacentHTML("beforeend", `<p class="${classe}">${t}</p>`); }
+const FICHIERS = [
+  ["js/config.js", ["API_URL"]], ["js/data.js", ["MATCHS"]],
+  ["js/app.js", ["function afficher", "function pageAccueil"]],
+  ["js/live.js", ["function appliquerLive"]],
+  ["js/categories.js", ["function categorie", "const RAPIDE", "const equipesCarte"]],
+  ["js/predictions.js", ["const pourcent", "const CONF"]],
+  ["js/pronostics.js", ["function pagePronostics", "function rendreSelections"]],
+  ["js/tickets-cl.js", ["function rendreTickets", "chargerOnglet = async"]],
+  ["css/theme.css", []], ["css/ecrans.css", []], ["css/accueil.css", []]
+];
 (async () => {
-  let api = "";
-  try {
-    const c = await texte("js/config.js");
-    const m = c.match(/https?:\/\/[^"']+/);
-    api = m ? m[0] : "";
-    ligne(!!api && !c.includes("TON-NOM"), "config.js : " + (api || "lien introuvable"));
-  } catch (e) { ligne(false, "js/config.js introuvable (erreur " + e.message + ")"); }
-  try {
-    const a = await texte("js/app.js");
-    const ok = a.includes("ERREUR_API");
-    ligne(ok, "app.js à jour : " + (ok ? "oui" : "NON, c'est encore l'ancienne version"));
-  } catch (e) { ligne(false, "js/app.js introuvable"); }
-  try {
-    const i = await texte("index.html");
-    const ok = i.includes("config.js");
-    ligne(ok, "index.html charge config.js : " + (ok ? "oui" : "NON, la ligne manque"));
-  } catch (e) { ligne(false, "index.html illisible"); }
-  if (api) {
-    r.insertAdjacentHTML("beforeend", "<p>⏳ Test du serveur (jusqu'à 90 secondes)…</p>");
+  let html = "";
+  try { html = await (await fetch("index.html?t=" + Date.now(), {cache: "no-store"})).text(); } catch (e) {}
+  const ordre = [...html.matchAll(/src="(js\/[^"?]+)/g)].map(m => m[1]);
+  ligne("na", "Ordre des scripts dans index.html : " + (ordre.join(" → ") || "introuvable"));
+  for (const [f, attendus] of FICHIERS) {
     try {
-      const c = new AbortController();
-      setTimeout(() => c.abort(), 90000);
-      const x = await fetch(api + "/matchs", {signal: c.signal});
-      if (!x.ok) throw new Error("le serveur a répondu " + x.status);
-      const d = await x.json();
-      ligne(true, "Serveur OK : " + d.length + " matchs reçus (demo = " + (d[0] ? d[0].demo : "?") + ")");
-    } catch (e) {
-      ligne(false, "Serveur : " + (e.name === "AbortError" ? "trop long à répondre" : e.message));
-    }
+      const x = await fetch(f + "?t=" + Date.now(), {cache: "no-store"});
+      if (!x.ok) { ligne("ko", `❌ ${f} : introuvable (erreur ${x.status}). Le fichier manque ou son nom est faux.`); continue; }
+      const t = await x.text();
+      let syntaxe = "";
+      if (f.endsWith(".js")) {
+        try { new Function(t); } catch (e) { syntaxe = " ⚠️ erreur dans le code : " + e.message; }
+      }
+      const manquants = attendus.filter(a => !t.includes(a));
+      const cacheJs = f.endsWith(".js") && !ordre.includes(f) ? " ⚠️ absent de index.html" : "";
+      if (syntaxe || manquants.length || cacheJs)
+        ligne("ko", `❌ ${f}${syntaxe}${manquants.length ? " — il manque : " + manquants.join(", ") : ""}${cacheJs}`);
+      else ligne("ok", `✅ ${f} (${t.length} caractères)`);
+    } catch (e) { ligne("ko", `❌ ${f} : ${e.message}`); }
   }
+  try {
+    const c = await (await fetch("js/config.js?t=" + Date.now())).text();
+    const api = (c.match(/https?:\/\/[^"']+/) || [""])[0];
+    ligne("na", "⏳ Test du serveur (jusqu'à 90 secondes)…");
+    const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 90000);
+    const x = await fetch(api + "/pronostics", {signal: ctrl.signal});
+    const d = await x.json();
+    ligne("ok", `✅ Serveur : ${d.matchs.length} match(s) avec pronostics, tickets ${d.tickets.map(t => t.disponible ? "✔" : "✘").join("")}, erreur = ${d.erreur}, cl_info = ${d.cl_info}`);
+  } catch (e) { ligne("ko", "❌ Serveur : " + (e.name === "AbortError" ? "trop long" : e.message)); }
 })();
 </script>
 </body>
