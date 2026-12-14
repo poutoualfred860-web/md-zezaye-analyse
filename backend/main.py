@@ -3,7 +3,8 @@ from datetime import date, datetime, time, timedelta
 from time import monotonic
 from typing import Optional
 
-from fastapi import Depends, FastAPI, HTTPException
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -14,6 +15,7 @@ from database import Base, engine, get_db
 from live import ErreurLive, cle_live, detail_direct, infos_direct, test_cle
 from pronostics import declencher, lire_pronostics
 from pronostics import performance as performance_pronostics
+import tickets_varies  # noqa: F401  (remplace la construction des tickets par la version variée)
 from seed import seed
 from stats_equipes import ErreurStats, stats_match
 from stats_finales import stats_finales
@@ -44,7 +46,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="MD ZEZAYE ANALYSE API", version="0.9.0", lifespan=lifespan)
+app = FastAPI(title="MD ZEZAYE ANALYSE API", version="1.1.0", lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["GET"], allow_headers=["*"])
@@ -226,6 +228,38 @@ def pronostics_performance(championnat: Optional[str] = None, db: Session = Depe
 def pronostics_recalculer():
     """Relance le calcul (au plus une fois toutes les 10 minutes)."""
     return {"lance": declencher(force=True)}
+
+
+@app.get("/logo")
+def logo_equipe(u: str):
+    """Relaie un écusson (pour l'affiche des tickets) : uniquement la source des logos de l'application."""
+    from urllib.parse import urlparse
+    if urlparse(u).hostname != "crests.football-data.org":
+        raise HTTPException(status_code=400, detail="Source de logo non autorisée")
+    try:
+        r = httpx.get(u, timeout=15, follow_redirects=True)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Logo injoignable")
+    if r.status_code != 200:
+        raise HTTPException(status_code=404, detail="Logo introuvable")
+    return Response(content=r.content, media_type=r.headers.get("content-type", "image/png"),
+                    headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.get("/analyse/perso")
+def analyse_personnalisee(match_id: int, categorie: str, marche: str = "total", periode: str = "match",
+                          option: str = "", seuil: Optional[float] = None, sens: str = "plus",
+                          db: Session = Depends(get_db)):
+    """ANALYSE PERSONNALISÉE : analyse d'un marché choisi par l'utilisateur."""
+    from analyse_perso import ErreurAnalyse, analyser_perso
+    m = un_match_ou_404(db, match_id)
+    try:
+        return analyser_perso(m, categorie, marche, periode, option, seuil, sens)
+    except ErreurAnalyse as e:
+        return {"disponible": False, "raison": str(e)}
+    except Exception as e:
+        print("Analyse personnalisée impossible :", e)
+        return {"disponible": False, "raison": "Calcul impossible pour le moment."}
 
 
 @app.get("/matchs/{match_id}")
